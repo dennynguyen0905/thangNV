@@ -1,0 +1,321 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  LEARNER
+  EDITOR
+  ADMIN
+}
+
+enum SkillCode {
+  reading
+  listening
+  dictation
+  grammar
+  vocabulary
+}
+
+enum LevelCode {
+  A1
+  A2
+  B1
+  B2
+  C1
+  C2
+}
+
+enum LessonStatus {
+  DRAFT
+  REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  FILL_BLANK
+  DICTATION
+}
+
+enum ProgressStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum MediaType {
+  AUDIO
+  IMAGE
+  PDF
+}
+
+enum JobType {
+  GENERATE_PDF
+  PROCESS_AUDIO
+  INDEX_SEARCH
+  REVALIDATE_CACHE
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(LEARNER)
+  isPremium    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  attempts  Attempt[]
+  progress  Progress[]
+  lessons   Lesson[]   @relation("LessonCreatedBy")
+
+  @@map("users")
+}
+
+model Language {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  nativeName  String
+  slug        String   @unique
+  description String?
+  flagEmoji   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  lessons         Lesson[]
+  vocabularyTopics VocabularyTopic[]
+  vocabularyItems  VocabularyItem[]
+
+  @@map("languages")
+}
+
+model Skill {
+  id          String    @id @default(cuid())
+  code        SkillCode @unique
+  name        String
+  description String?
+  icon        String?
+  sortOrder   Int       @default(0)
+
+  lessons Lesson[]
+
+  @@map("skills")
+}
+
+model Level {
+  id        String    @id @default(cuid())
+  code      LevelCode @unique
+  name      String
+  sortOrder Int       @default(0)
+
+  lessons Lesson[]
+
+  @@map("levels")
+}
+
+model Lesson {
+  id               String       @id @default(cuid())
+  languageId       String
+  skillId          String
+  levelId          String
+  title            String
+  slug             String       @unique
+  summary          String?
+  content          String?      @db.Text
+  status           LessonStatus @default(DRAFT)
+  isPremium        Boolean      @default(false)
+  estimatedMinutes Int?
+  seoTitle         String?
+  seoDescription   String?
+  publishedAt      DateTime?
+  createdById      String?
+  updatedAt        DateTime     @updatedAt
+  createdAt        DateTime     @default(now())
+
+  language   Language @relation(fields: [languageId], references: [id])
+  skill      Skill    @relation(fields: [skillId], references: [id])
+  level      Level    @relation(fields: [levelId], references: [id])
+  createdBy  User?    @relation("LessonCreatedBy", fields: [createdById], references: [id])
+
+  questions    Question[]
+  attempts     Attempt[]
+  progress     Progress[]
+  mediaAssets  MediaAsset[]
+  audioTracks  AudioTrack[]
+
+  @@index([languageId, skillId, levelId, status])
+  @@map("lessons")
+}
+
+model Question {
+  id          String       @id @default(cuid())
+  lessonId    String
+  type        QuestionType
+  prompt      String
+  explanation String?
+  sortOrder   Int          @default(0)
+
+  lesson        Lesson          @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  answerOptions AnswerOption[]
+  attemptAnswers AttemptAnswer[]
+
+  @@map("questions")
+}
+
+model AnswerOption {
+  id         String  @id @default(cuid())
+  questionId String
+  text       String
+  isCorrect  Boolean @default(false)
+  sortOrder  Int     @default(0)
+
+  question       Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  attemptAnswers AttemptAnswer[]
+
+  @@map("answer_options")
+}
+
+model Attempt {
+  id             String    @id @default(cuid())
+  userId         String?
+  lessonId       String
+  score          Int
+  totalQuestions Int
+  percentage     Float
+  startedAt      DateTime  @default(now())
+  submittedAt    DateTime?
+
+  user    User?   @relation(fields: [userId], references: [id])
+  lesson  Lesson  @relation(fields: [lessonId], references: [id])
+
+  answers AttemptAnswer[]
+
+  @@map("attempts")
+}
+
+model AttemptAnswer {
+  id               String  @id @default(cuid())
+  attemptId        String
+  questionId       String
+  selectedOptionId String?
+  textAnswer       String?
+  isCorrect        Boolean @default(false)
+
+  attempt        Attempt       @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question       Question      @relation(fields: [questionId], references: [id])
+  selectedOption AnswerOption? @relation(fields: [selectedOptionId], references: [id])
+
+  @@map("attempt_answers")
+}
+
+model Progress {
+  id          String         @id @default(cuid())
+  userId      String
+  lessonId    String
+  status      ProgressStatus @default(NOT_STARTED)
+  bestScore   Float?
+  completedAt DateTime?
+  updatedAt   DateTime       @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id])
+  lesson Lesson @relation(fields: [lessonId], references: [id])
+
+  @@unique([userId, lessonId])
+  @@map("progress")
+}
+
+model MediaAsset {
+  id         String    @id @default(cuid())
+  lessonId   String?
+  type       MediaType
+  storageKey String
+  publicUrl  String
+  filename   String
+  mimeType   String
+  size       Int
+  createdAt  DateTime  @default(now())
+
+  lesson          Lesson?          @relation(fields: [lessonId], references: [id])
+  audioTracks     AudioTrack[]
+  vocabularyItems VocabularyItem[] @relation("VocabularyAudioAsset")
+
+  @@map("media_assets")
+}
+
+model AudioTrack {
+  id              String  @id @default(cuid())
+  lessonId        String
+  mediaAssetId    String
+  voiceName       String?
+  accent          String?
+  durationSeconds Int?
+  transcript      String? @db.Text
+  isPremium       Boolean @default(false)
+
+  lesson     Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  mediaAsset MediaAsset @relation(fields: [mediaAssetId], references: [id])
+
+  @@map("audio_tracks")
+}
+
+model VocabularyTopic {
+  id          String  @id @default(cuid())
+  languageId  String
+  title       String
+  slug        String  @unique
+  description String?
+
+  language Language         @relation(fields: [languageId], references: [id])
+  items    VocabularyItem[]
+
+  @@map("vocabulary_topics")
+}
+
+model VocabularyItem {
+  id              String  @id @default(cuid())
+  topicId         String
+  languageId      String
+  term            String
+  translation     String
+  exampleSentence String?
+  audioAssetId    String?
+
+  topic      VocabularyTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  language   Language        @relation(fields: [languageId], references: [id])
+  audioAsset MediaAsset?     @relation("VocabularyAudioAsset", fields: [audioAssetId], references: [id])
+
+  @@map("vocabulary_items")
+}
+
+model WorkerJob {
+  id             String    @id @default(cuid())
+  type           JobType
+  status         JobStatus @default(PENDING)
+  payload        Json      @default("{}")
+  idempotencyKey String    @unique
+  errorMessage   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@map("worker_jobs")
+}
